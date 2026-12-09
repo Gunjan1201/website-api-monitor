@@ -2,6 +2,7 @@ import asyncio
 
 from website_api_monitor.config import load_endpoints
 from website_api_monitor.monitor import monitor_endpoints
+from website_api_monitor.storage import save_results
 
 
 async def main():
@@ -31,6 +32,13 @@ async def main():
     print(f"Total checked: {len(results)}")
     print(f"Available: {available_count}")
     print(f"Unavailable: {unavailable_count}")
+
+    total_stored = save_results(results)
+
+    print("\nSTORAGE SUMMARY")
+    print("=" * 70)
+    print(f"New results saved: {len(results)}")
+    print(f"Total historical records: {total_stored}")
 
 
 if __name__ == "__main__":
