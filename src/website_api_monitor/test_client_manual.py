@@ -1,19 +1,18 @@
-from website_api_monitor.client import check_endpoint
+import asyncio
+
 from website_api_monitor.config import load_endpoints
+from website_api_monitor.monitor import monitor_endpoints
 
 
-def main():
+async def main():
     endpoints = load_endpoints()
 
-    print("\nWEBSITE & API HEALTH CHECK")
-    print("=" * 60)
+    print("\nWEBSITE & API HEALTH MONITOR")
+    print("=" * 70)
 
-    for endpoint in endpoints:
-        if not endpoint.enabled:
-            continue
+    results = await monitor_endpoints(endpoints)
 
-        result = check_endpoint(endpoint)
-
+    for result in results:
         print(f"\nEndpoint: {result.endpoint_name}")
         print(f"URL: {result.url}")
         print(f"HTTP Status: {result.status_code}")
@@ -21,8 +20,18 @@ def main():
         print(f"Available: {result.is_available}")
         print(f"Error: {result.error}")
 
-        print("-" * 60)
+        print("-" * 70)
+
+    available_count = sum(result.is_available for result in results)
+
+    unavailable_count = len(results) - available_count
+
+    print("\nMONITORING SUMMARY")
+    print("=" * 70)
+    print(f"Total checked: {len(results)}")
+    print(f"Available: {available_count}")
+    print(f"Unavailable: {unavailable_count}")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
