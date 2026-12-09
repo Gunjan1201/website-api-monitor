@@ -1,0 +1,33 @@
+
+[
+    {
+        "name": "Google",
+        "url": "https://www.google.com",
+        "timeout": 5.0,
+        "enabled": true
+    },
+    {
+        "name": "GitHub API",
+        "url": "https://api.github.com",
+        "timeout": 5.0,
+        "enabled": true
+    },
+    {
+        "name": "JSONPlaceholder API",
+        "url": "https://jsonplaceholder.typicode.com",
+        "timeout": 5.0,
+        "enabled": true
+    },
+    {
+        "name": "HTTPBin Service",
+        "url": "https://httpbin.org/status/503",
+        "timeout": 5.0,
+        "enabled": true
+    },
+    {
+        "name": "Example Disabled Endpoint",
+        "url": "https://example.com",
+        "timeout": 5.0,
+        "enabled": false
+    }
+]
