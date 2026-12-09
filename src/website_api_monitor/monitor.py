@@ -11,11 +11,8 @@ logger = logging.getLogger(__name__)
 
 async def monitor_endpoints(
     endpoints: list[EndpointConfig],
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> list[MonitorResult]:
-    """
-    Check all enabled endpoints concurrently.
-    """
-
     enabled_endpoints = [endpoint for endpoint in endpoints if endpoint.enabled]
 
     if not enabled_endpoints:
@@ -29,13 +26,13 @@ async def monitor_endpoints(
 
     async with httpx.AsyncClient(
         follow_redirects=True,
+        transport=transport,
     ) as client:
         tasks = [check_endpoint(endpoint, client) for endpoint in enabled_endpoints]
 
         results = await asyncio.gather(*tasks)
 
     successful = sum(result.is_available for result in results)
-
     failed = len(results) - successful
 
     logger.info(

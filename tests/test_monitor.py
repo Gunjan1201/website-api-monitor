@@ -1,7 +1,8 @@
+import asyncio
+
 import httpx
 import pytest
 
-from website_api_monitor.client import check_endpoint
 from website_api_monitor.models import EndpointConfig
 from website_api_monitor.monitor import monitor_endpoints
 
@@ -14,79 +15,13 @@ def create_endpoint(
     return EndpointConfig(
         name=name,
         url=url,
+        timeout=5.0,
         enabled=enabled,
     )
 
 
 @pytest.mark.asyncio
-async def test_check_endpoint_success():
-    def mock_handler(request):
-        return httpx.Response(
-            200,
-            json={"message": "Success"},
-        )
-
-    transport = httpx.MockTransport(mock_handler)
-
-    async with httpx.AsyncClient(
-        transport=transport,
-    ) as client:
-        endpoint = create_endpoint(
-            "Test API",
-            "https://example.com",
-        )
-
-        result = await check_endpoint(endpoint, client)
-
-    assert result.endpoint_name == "Test API"
-    assert result.status_code == 200
-    assert result.is_available is True
-    assert result.error is None
-
-
-@pytest.mark.asyncio
-async def test_check_endpoint_server_error():
-    def mock_handler(request):
-        return httpx.Response(503)
-
-    transport = httpx.MockTransport(mock_handler)
-
-    async with httpx.AsyncClient(
-        transport=transport,
-    ) as client:
-        endpoint = create_endpoint(
-            "Unavailable API",
-            "https://example.com",
-        )
-
-        result = await check_endpoint(endpoint, client)
-
-    assert result.status_code == 503
-    assert result.is_available is False
-
-
-@pytest.mark.asyncio
-async def test_disabled_endpoints_are_skipped():
-    endpoints = [
-        create_endpoint(
-            "Enabled API",
-            "https://enabled.example.com",
-        ),
-        create_endpoint(
-            "Disabled API",
-            "https://disabled.example.com",
-            enabled=False,
-        ),
-    ]
-
-    enabled_endpoints = [endpoint for endpoint in endpoints if endpoint.enabled]
-
-    assert len(enabled_endpoints) == 1
-    assert enabled_endpoints[0].name == "Enabled API"
-
-
-@pytest.mark.asyncio
-async def test_monitor_endpoints_with_mock_transport():
+async def test_monitor_multiple_endpoints():
     endpoints = [
         create_endpoint(
             "Google Test",
@@ -103,24 +38,16 @@ async def test_monitor_endpoints_with_mock_transport():
         "github.example.com": 503,
     }
 
-    def mock_handler(request):
+    async def mock_handler(request):
         status_code = responses[request.url.host]
         return httpx.Response(status_code)
 
-    # The monitor function creates its own HTTP client.
-    # We test its concurrent execution in the next stage
-    # with dependency injection.
-    results = []
-
     transport = httpx.MockTransport(mock_handler)
 
-    async with httpx.AsyncClient(
+    results = await monitor_endpoints(
+        endpoints,
         transport=transport,
-        follow_redirects=True,
-    ) as client:
-        for endpoint in endpoints:
-            result = await check_endpoint(endpoint, client)
-            results.append(result)
+    )
 
     assert len(results) == 2
     assert results[0].is_available is True
@@ -128,7 +55,113 @@ async def test_monitor_endpoints_with_mock_transport():
 
 
 @pytest.mark.asyncio
+async def test_disabled_endpoints_are_skipped():
+    endpoints = [
+        create_endpoint(
+            "Enabled API",
+            "https://enabled.example.com",
+        ),
+        create_endpoint(
+            "Disabled API",
+            "https://disabled.example.com",
+            enabled=False,
+        ),
+    ]
+
+    requested_hosts = []
+
+    async def mock_handler(request):
+        requested_hosts.append(request.url.host)
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(mock_handler)
+
+    results = await monitor_endpoints(
+        endpoints,
+        transport=transport,
+    )
+
+    assert len(results) == 1
+    assert results[0].endpoint_name == "Enabled API"
+    assert requested_hosts == ["enabled.example.com"]
+
+
+@pytest.mark.asyncio
 async def test_empty_endpoint_list():
     results = await monitor_endpoints([])
 
     assert results == []
+
+
+@pytest.mark.asyncio
+async def test_endpoints_are_checked_concurrently():
+    endpoints = [
+        create_endpoint(
+            f"API {number}",
+            f"https://api{number}.example.com",
+        )
+        for number in range(3)
+    ]
+
+    active_requests = 0
+    max_active_requests = 0
+
+    async def mock_handler(request):
+        nonlocal active_requests, max_active_requests
+
+        active_requests += 1
+        max_active_requests = max(
+            max_active_requests,
+            active_requests,
+        )
+
+        await asyncio.sleep(0.1)
+
+        active_requests -= 1
+
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(mock_handler)
+
+    results = await monitor_endpoints(
+        endpoints,
+        transport=transport,
+    )
+
+    assert len(results) == 3
+    assert all(result.is_available for result in results)
+    assert max_active_requests > 1
+
+
+@pytest.mark.asyncio
+async def test_one_failed_endpoint_does_not_stop_others():
+    endpoints = [
+        create_endpoint(
+            "Working API",
+            "https://working.example.com",
+        ),
+        create_endpoint(
+            "Failing API",
+            "https://failing.example.com",
+        ),
+    ]
+
+    async def mock_handler(request):
+        if request.url.host == "failing.example.com":
+            raise httpx.ConnectError(
+                "Connection failed",
+                request=request,
+            )
+
+        return httpx.Response(200)
+
+    transport = httpx.MockTransport(mock_handler)
+
+    results = await monitor_endpoints(
+        endpoints,
+        transport=transport,
+    )
+
+    assert len(results) == 2
+    assert results[0].is_available is True
+    assert results[1].is_available is False
