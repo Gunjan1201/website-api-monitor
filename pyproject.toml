@@ -10,6 +10,9 @@ dependencies = [
     "pydantic>=2.0",
 ]
 
+[project.scripts]
+website-api-monitor = "website_api_monitor.main:main"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0",
